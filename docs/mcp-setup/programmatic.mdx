@@ -244,42 +244,7 @@ console.log('Watching for changes...')
 
 ### CI/CD Integration
 
-Use in GitHub Actions:
-
-```typescript
-// scripts/ci-check-coverage.ts
-import { StorybookMCP } from 'storybook-mcp'
-
-async function main() {
-  const mcp = new StorybookMCP({
-    /* config */
-  })
-
-  const coverage = await mcp.getComponentCoverage()
-
-  console.log(`Story coverage: ${coverage.percentage}%`)
-
-  // Fail if coverage below threshold
-  if (coverage.percentage < 80) {
-    console.error('❌ Story coverage below 80%')
-    process.exit(1)
-  }
-
-  console.log('✅ Story coverage passed')
-}
-
-main().catch((error) => {
-  console.error(error)
-  process.exit(1)
-})
-```
-
-In `.github/workflows/ci.yml`:
-
-```yaml
-- name: Check story coverage
-  run: tsx scripts/ci-check-coverage.ts
-```
+To enforce a minimum in CI, call [`get_component_coverage`](/api-reference/get-component-coverage) from an MCP client and compare the numeric `percentage` with your threshold.
 
 ### Custom Templates
 
@@ -411,17 +376,7 @@ const mockMCP: jest.Mocked<StorybookMCP> = {
   </Accordion>
 
   <Accordion icon="chart-pie" title="Coverage reporting">
-    ```typescript
-    const coverage = await mcp.getComponentCoverage()
-
-    console.table(coverage.byLibrary)
-
-    // Output to JSON
-    fs.writeFileSync(
-      'coverage-report.json',
-      JSON.stringify(coverage, null, 2)
-    )
-    ```
+    Call [`get_component_coverage`](/api-reference/get-component-coverage) from an MCP client to read the JSON report. Pass `library` to report coverage for one library. To see individual components that need stories, call `list_components` with `hasStory: false`.
   </Accordion>
 
   <Accordion icon="filter" title="Selective sync">

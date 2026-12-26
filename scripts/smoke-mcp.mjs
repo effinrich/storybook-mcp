@@ -106,8 +106,22 @@ try {
     throw new Error('list_components: expected numeric total')
   }
 
+  const coverage = await client.callTool({ name: 'get_component_coverage' })
+  assert.equal(coverage.isError, undefined)
+  const coverageText = coverage.content?.find(c => c.type === 'text')?.text
+  assert.ok(coverageText, 'get_component_coverage: no text content')
+  assert.deepEqual(JSON.parse(coverageText), {
+    covered: 0,
+    total: 1,
+    percentage: 0,
+    grade: 'F',
+    withStories: 0,
+    withoutStories: 1,
+    notAnalyzable: 0
+  })
+
   console.error(
-    `[smoke] ok — ${tools.length} tools; check_health + list_components JSON round-trip`
+    `[smoke] ok — ${tools.length} tools; health, component list, and coverage JSON round-trip`
   )
   assert.deepEqual(snapshot(fixtureDir), before, 'startup or read-only tools mutated the project')
   await client.close()

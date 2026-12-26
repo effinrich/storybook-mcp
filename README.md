@@ -12,6 +12,7 @@ A **Model Context Protocol (MCP) server** for Storybook story generation, compon
 - Sync preserves authored stories, tests, and docs. Story updates require an exact match with the last recorded generated output. Otherwise, `update_story` returns a proposal without writing.
 - Generated MDX uses Storybook 11 docs blocks. Size and variant stories keep the default component args, including required labels.
 - The MCP requires Node.js 24 or later. CI runs on Node.js 24 LTS.
+- `get_component_coverage` returns numeric coverage, a letter grade, and a count of files it could not classify as components.
 
 If an older version added a `prestorybook` script that runs `--cleanup-only`, remove that script from `package.json`. Resolve duplicate story IDs manually. This package no longer deletes stories by basename.
 
@@ -889,7 +890,7 @@ List all available story templates.
 
 ### `get_component_coverage`
 
-Get story coverage statistics for the project.
+Get numeric story coverage for the project or one library, without writing files.
 
 **Parameters:**
 
@@ -913,34 +914,19 @@ Get story coverage statistics for the project.
 
 ```json
 {
+  "covered": 16,
   "total": 24,
+  "percentage": 67,
+  "grade": "C",
   "withStories": 16,
   "withoutStories": 8,
-  "coverage": "67%",
-  "byLibrary": {
-    "ui": {
-      "total": 15,
-      "withStories": 12
-    },
-    "shared": {
-      "total": 9,
-      "withStories": 4
-    }
-  },
-  "componentsNeedingStories": [
-    {
-      "name": "Tooltip",
-      "path": "libs/ui/src/tooltip/tooltip.tsx",
-      "library": "ui"
-    },
-    {
-      "name": "DataTable",
-      "path": "libs/shared/src/data-table/data-table.tsx",
-      "library": "shared"
-    }
-  ]
+  "notAnalyzable": 2
 }
 ```
+
+The scan uses the configured component patterns and excludes stories, tests, and known non-component filenames. Remaining files count once per scanned library. A candidate counts toward `total` if it exports a default or PascalCase component that returns JSX or React `createElement`, including `memo` and `forwardRef` wrappers, or a class that extends React `Component` or `PureComponent`. The scan checks local syntax; it does not follow re-exports or resolve inferred return types across files. Unreadable or unrecognized candidates count only toward `notAnalyzable`.
+
+Grades use the rounded percentage: **A** ≥ 90, **B** ≥ 75, **C** ≥ 50, **D** ≥ 25, and **F** below 25. When `total` is zero, the report returns 0% and F. Use [`list_components`](#list_components) with `hasStory: false` to find the components that need stories.
 
 ---
 
