@@ -103,5 +103,6 @@ describe('test-generator', () => {
     }
     const test = await generateTest(makeConfig(), analysis)
     expect(test.filePath.replace(/\\/g, '/')).toBe('src/components/Text.test.tsx')
+    expect(test.content).toContain('expect(container.firstElementChild).toBeInTheDocument()')
   })
 })

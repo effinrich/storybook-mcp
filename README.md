@@ -10,7 +10,8 @@ A **Model Context Protocol (MCP) server** for Storybook story generation, compon
 
 - MCP startup and CLI dry runs do not write project files. Run `--setup`, `--init-only`, or `--watch` to opt in to changes.
 - Sync preserves authored stories, tests, and docs. Story updates require an exact match with the last recorded generated output. Otherwise, `update_story` returns a proposal without writing.
-- Generated MDX uses Storybook 11 docs blocks. Size and variant stories keep the default component args, including required labels.
+- Generated MDX uses Storybook 11 docs blocks. Size, style and color-palette stories forward Storybook args, including required labels.
+- Generated web interaction stories check the rendered root and verify click and keyboard activation for supported native buttons.
 - The MCP requires Node.js 24 or later. CI runs on Node.js 24 LTS.
 - `get_component_coverage` returns numeric coverage, a letter grade, and a count of files it could not classify as components.
 
@@ -461,6 +462,8 @@ Analyze a React component to extract its structure, props, and dependencies.
 
 Generate a Storybook story file for a component.
 
+With `includeInteractive`, web stories include `RendersCorrectly`. When the analyzer finds a component that directly returns a native `<button>` and declares a callable `onClick`, it also generates `ClickInteraction` and `KeyboardNavigation`. These stories assert that one click or one Enter press after tabbing to the button calls `onClick` exactly once. Other callbacks and custom or wrapped button implementations need authored plays.
+
 **Parameters:**
 
 | Parameter | Type | Required | Default | Description |
@@ -525,7 +528,7 @@ Generate a Storybook story file for a component.
     "content": "import type { Meta, StoryObj } from '@storybook/react'\nimport { Button } from './Button'\n\nconst meta: Meta<typeof Button> = {\n  title: 'Components/Button',\n  component: Button,\n  tags: [],\n  ...\n}\n\nexport default meta\ntype Story = StoryObj<typeof Button>\n\nexport const Default: Story = { ... }\nexport const Sizes: Story = { ... }\nexport const Variants: Story = { ... }",
     "filePath": "libs/ui/src/button/button.stories.tsx",
     "imports": ["@storybook/react", "./Button"],
-    "stories": ["Default", "Sizes", "Variants", "ClickTest"],
+    "stories": ["Default", "Sizes", "Variants", "RendersCorrectly", "ClickInteraction", "KeyboardNavigation"],
     "warnings": []
   },
   "written": true,

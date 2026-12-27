@@ -116,7 +116,7 @@ export const Playground: Story = {
     content: `import type { Meta, StoryObj } from '@storybook/react'
 import { {{ComponentName}} } from './{{ComponentName}}'
 
-const meta: Meta<typeof {{ComponentName}}> = {
+const meta = {
   title: 'Components/{{ComponentName}}',
   component: {{ComponentName}},
   tags: [],
@@ -130,26 +130,25 @@ const meta: Meta<typeof {{ComponentName}}> = {
       options: ['sm', 'md', 'lg'],
     },
   },
-}
-
-export default meta
-type Story = StoryObj<typeof {{ComponentName}}>
-
-export const Default: Story = {
   args: {
     children: '{{ComponentName}}',
   },
-}
+} satisfies Meta<typeof {{ComponentName}}>
+
+export default meta
+type Story = StoryObj<typeof meta>
+
+export const Default: Story = {}
 
 /**
  * All size variants side by side
  */
 export const Sizes: Story = {
-  render: () => (
+  render: (args) => (
     <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
-      <{{ComponentName}} size="sm">Small</{{ComponentName}}>
-      <{{ComponentName}} size="md">Medium</{{ComponentName}}>
-      <{{ComponentName}} size="lg">Large</{{ComponentName}}>
+      <{{ComponentName}} {...args} size="sm" />
+      <{{ComponentName}} {...args} size="md" />
+      <{{ComponentName}} {...args} size="lg" />
     </div>
   ),
 }
@@ -158,11 +157,11 @@ export const Sizes: Story = {
  * All style variants side by side
  */
 export const Variants: Story = {
-  render: () => (
+  render: (args) => (
     <div style={{ display: 'flex', gap: '1rem' }}>
-      <{{ComponentName}} variant="solid">Solid</{{ComponentName}}>
-      <{{ComponentName}} variant="outline">Outline</{{ComponentName}}>
-      <{{ComponentName}} variant="ghost">Ghost</{{ComponentName}}>
+      <{{ComponentName}} {...args} variant="solid" />
+      <{{ComponentName}} {...args} variant="outline" />
+      <{{ComponentName}} {...args} variant="ghost" />
     </div>
   ),
 }
@@ -181,14 +180,14 @@ export const Disabled: Story = {
  * Full variant matrix
  */
 export const AllVariants: Story = {
-  render: () => (
+  render: (args) => (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
       {(['solid', 'outline', 'ghost'] as const).map((variant) => (
         <div key={variant} style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
           <span style={{ width: '60px' }}>{variant}:</span>
-          <{{ComponentName}} variant={variant} size="sm">Small</{{ComponentName}}>
-          <{{ComponentName}} variant={variant} size="md">Medium</{{ComponentName}}>
-          <{{ComponentName}} variant={variant} size="lg">Large</{{ComponentName}}>
+          <{{ComponentName}} {...args} variant={variant} size="sm" />
+          <{{ComponentName}} {...args} variant={variant} size="md" />
+          <{{ComponentName}} {...args} variant={variant} size="lg" />
         </div>
       ))}
     </div>

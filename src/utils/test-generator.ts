@@ -273,7 +273,7 @@ function generateVitestTest(
     : ''
 
   let content = `${vitestImports}
-import { render, screen } from '@testing-library/react'
+import { render${hasChildren ? ', screen' : ''} } from '@testing-library/react'
 ${userEventImport}
 ${wrapper.imports}
 import { ${name} } from '${importPath}'
@@ -281,9 +281,9 @@ ${wrapper.note ? `\n${wrapper.note}` : ''}
 
 describe('${name}', () => {
   it('renders correctly', () => {
-    render(${wrapRender(buildRenderProps())})
+    ${hasChildren ? '' : 'const { container } = '}render(${wrapRender(buildRenderProps())})
     
-    ${hasChildren ? `expect(screen.getByText('Test Content')).toBeInTheDocument()` : `expect(document.querySelector('[class]')).toBeInTheDocument()`}
+    ${hasChildren ? `expect(screen.getByText('Test Content')).toBeInTheDocument()` : `expect(container.firstElementChild).toBeInTheDocument()`}
   })
 `
 
