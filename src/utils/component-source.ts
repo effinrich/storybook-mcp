@@ -1,5 +1,35 @@
 import ts from 'typescript'
 
+export function hasNativeButtonRoot(filePath: string, text: string, componentName: string): boolean {
+  const source = ts.createSourceFile(filePath, text, ts.ScriptTarget.Latest)
+
+  function returnsButton(body: ts.ConciseBody | undefined): boolean {
+    let root = body && (ts.isBlock(body)
+      ? body.statements.find(ts.isReturnStatement)?.expression
+      : body)
+    while (root && ts.isParenthesizedExpression(root)) root = root.expression
+    if (!root) return false
+    const tag = ts.isJsxElement(root)
+      ? root.openingElement.tagName
+      : ts.isJsxSelfClosingElement(root) ? root.tagName : undefined
+    return !!tag && ts.isIdentifier(tag) && tag.text === 'button'
+  }
+
+  return source.statements.some(statement => {
+    if (ts.isFunctionDeclaration(statement)) {
+      return (statement.name?.text === componentName ||
+        statement.modifiers?.some(modifier => modifier.kind === ts.SyntaxKind.DefaultKeyword)) &&
+        returnsButton(statement.body)
+    }
+    if (!ts.isVariableStatement(statement)) return false
+    return statement.declarationList.declarations.some(({ name, initializer }) =>
+      ts.isIdentifier(name) && name.text === componentName && !!initializer &&
+      (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer)) &&
+      returnsButton(initializer.body)
+    )
+  })
+}
+
 export function hasReactComponentExport(filePath: string, text: string): boolean {
   const source = ts.createSourceFile(filePath, text, ts.ScriptTarget.Latest)
   const reactBindings = new Map<string, string>()

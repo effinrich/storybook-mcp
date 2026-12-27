@@ -5,7 +5,7 @@
 
 import fs from 'node:fs'
 import { resolveProjectPath } from './project-files.js'
-import { hasReactComponentExport } from './component-source.js'
+import { hasNativeButtonRoot, hasReactComponentExport } from './component-source.js'
 import path from 'node:path'
 import fg from 'fast-glob'
 import type {
@@ -151,6 +151,9 @@ export async function analyzeComponent(
     props,
     dependencies,
     suggestions,
+    hasNativeButtonRoot: props.some(prop => prop.name === 'onClick')
+      ? hasNativeButtonRoot(componentPath, source, componentName)
+      : undefined,
     sourcePreview:
       source.slice(0, THRESHOLDS.SOURCE_PREVIEW_LENGTH) +
       (source.length > THRESHOLDS.SOURCE_PREVIEW_LENGTH ? '\n// ...' : '')

@@ -15,6 +15,16 @@ describe('templates', () => {
     expect(getTemplate('nonexistent')).toBeUndefined()
   })
 
+  it('spreads story args before overriding size and style in every custom render', () => {
+    const { content } = getTemplate('with-variants')!
+    const instances = content.match(/<\{\{ComponentName\}\} [^\n]+/g)
+
+    expect(instances).toHaveLength(9)
+    for (const instance of instances ?? []) {
+      expect(instance).toMatch(/^<\{\{ComponentName\}\} \{\.\.\.args\} (?:size|variant)=/)
+    }
+  })
+
   for (const name of templateNames) {
     describe(`template: ${name}`, () => {
       it('contains SB10 Meta/StoryObj import', () => {

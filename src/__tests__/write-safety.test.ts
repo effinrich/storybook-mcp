@@ -119,7 +119,7 @@ it('updates an unchanged generated file when asked and previews without writing 
   const historyBefore = read('.forgekit/story-history.json')
   const preview = await updateStoryTool(config, { componentPath, dryRun: true })
   expect(preview.written).toBe(false)
-  expect(preview.story.content).toContain('export const Interactive')
+  expect(preview.story.content).toContain('export const RendersCorrectly')
   expect(read(storyPath)).toBe(storyBefore)
   expect(read('.forgekit/story-history.json')).toBe(historyBefore)
 

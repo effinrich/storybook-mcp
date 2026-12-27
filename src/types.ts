@@ -96,6 +96,9 @@ export interface ComponentAnalysis extends ComponentInfo {
 
   /** Raw source code (truncated) */
   sourcePreview: string
+
+  /** The component directly returns a native button. */
+  hasNativeButtonRoot?: boolean
 }
 
 export interface PropDefinition {

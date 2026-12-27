@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { generateStory } from '../generator.js'
+import { analyzeComponent } from '../scanner.js'
 import type { StorybookMCPConfig, ComponentAnalysis } from '../../types.js'
 
 function makeConfig(overrides: Partial<StorybookMCPConfig> = {}): StorybookMCPConfig {
@@ -77,8 +81,70 @@ describe('generator', () => {
       componentPath: 'src/components/Button.tsx',
       includeInteractive: true,
     })
-    expect(story.content).toContain('export const Interactive: Story')
-    expect(story.content).toContain("import { expect, userEvent, within } from 'storybook/test'")
+    expect(story.stories).toEqual(['Default', 'RendersCorrectly'])
+    expect(story.content).toContain('expect(canvasElement.firstElementChild).toBeInTheDocument()')
+    expect(story.content).toContain("import { expect } from 'storybook/test'")
+  })
+
+  it('renders each color palette with inherited args alongside style variants', async () => {
+    const story = await generateStory(makeConfig(), makeAnalysis({
+      props: [
+        { name: 'label', type: 'string', required: true },
+        { name: 'variant', type: "'solid' | 'outline'", required: false, controlOptions: ['solid', 'outline'] },
+        { name: 'colorPalette', type: "'red' | 'blue'", required: false, controlOptions: ['red', 'blue'] },
+      ],
+    }), { componentPath: 'src/components/Button.tsx', includeVariants: true })
+
+    expect(story.stories).toEqual(['Default', 'Variants', 'ColorPalettes'])
+    expect(story.content).toContain('<Button {...args} colorPalette={"red"} />')
+    expect(story.content).toContain('<Button {...args} colorPalette={"blue"} />')
+  })
+
+  it.each([
+    { tag: 'button', handler: 'onClick', hasPlays: true },
+    { tag: 'div', handler: 'onClick', hasPlays: false },
+    { tag: 'button', handler: 'onClose', hasPlays: false },
+  ])('generates only supported activation plays for <$tag> and $handler', async ({ tag, handler, hasPlays }) => {
+    const rootDir = await mkdtemp(path.join(tmpdir(), 'story-activation-'))
+    const config = makeConfig({ rootDir })
+    const componentPath = 'Button.tsx'
+
+    try {
+      await writeFile(path.join(rootDir, componentPath), `
+interface ButtonProps {
+  label: string
+  ${handler}${hasPlays ? '' : '?'}: () => void
+}
+
+export const Button = ({ label, ${handler} }: ButtonProps) => (
+  <${tag} onClick={${handler}}>{label}</${tag}>
+)
+`)
+      const analysis = await analyzeComponent(config, componentPath)
+      const story = await generateStory(config, analysis, { componentPath, includeInteractive: true })
+
+      expect(story.stories).toEqual(hasPlays
+        ? ['Default', 'RendersCorrectly', 'ClickInteraction', 'KeyboardNavigation']
+        : ['Default', 'RendersCorrectly'])
+
+      if (hasPlays) {
+        const [metaAndRender, click, keyboard] = story.content.split(/export const (?:ClickInteraction|KeyboardNavigation):/)
+        expect(metaAndRender).toContain('onClick: fn()')
+        expect(click).toContain('onClick: fn()')
+        expect(click).toContain('await userEvent.click(button)')
+        expect(click).toContain('expect(args.onClick).toHaveBeenCalledTimes(1)')
+        expect(keyboard).toContain('onClick: fn()')
+        expect(keyboard).toContain('await userEvent.tab()')
+        expect(keyboard).toContain('expect(button).toHaveFocus()')
+        expect(keyboard).toContain("await userEvent.keyboard('{Enter}')")
+        expect(keyboard).toContain('expect(args.onClick).toHaveBeenCalledTimes(1)')
+      } else {
+        expect(story.content).not.toContain('fn()')
+        expect(story.content).not.toContain('userEvent')
+      }
+    } finally {
+      await rm(rootDir, { recursive: true, force: true })
+    }
   })
 
   it('skips interactive story for react-native', async () => {
@@ -95,7 +161,8 @@ describe('generator', () => {
       componentPath: 'src/components/Button.tsx',
       includeInteractive: true,
     })
-    expect(story.content).not.toContain('export const Interactive: Story')
+    expect(story.stories).toEqual(['Default'])
+    expect(story.content).not.toContain('storybook/test')
   })
 
   it('adds router decorator when component uses router', async () => {

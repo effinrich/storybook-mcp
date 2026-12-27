@@ -96,7 +96,21 @@ export async function generateStory(
   const storyTitle = buildStoryTitle(library?.storyTitlePrefix, analysis.name)
   const storyPath = analysis.storyPath || buildStoryPath(analysis.filePath)
   const isNextjs = config.isNextjs || config.framework === 'nextjs'
-  const imports = buildImports(analysis, config, { ...options, includeInteractive, includeA11y }, storyPath)
+  const isWeb = config.framework !== 'react-native' && !analysis.dependencies.usesReactNative
+  const renderPlay = isWeb && includeInteractive
+  const a11yPlay = isWeb && includeA11y
+  const clickHandler = isWeb && analysis.hasNativeButtonRoot
+    ? analysis.props.find(prop => prop.name === 'onClick' &&
+      /^(?:\([^)]*\)\s*=>|(?:React\.)?MouseEventHandler\b)/.test(prop.type))
+    : undefined
+  const activationPlays = renderPlay && !!clickHandler
+  const defaultClickMock = clickHandler?.required === true
+  const testImports = [
+    ...(renderPlay || a11yPlay ? ['expect'] : []),
+    ...(activationPlays || defaultClickMock ? ['fn'] : []),
+    ...(activationPlays || a11yPlay ? ['userEvent', 'within'] : [])
+  ]
+  const imports = buildImports(analysis, config, testImports, storyPath)
   const decorators = buildDecorators(analysis, library?.decorators, options, {
     isNextjs
   })
@@ -108,7 +122,7 @@ export async function generateStory(
 
   // Build meta
   content += `${imports.join('\n')}\n\n`
-  content += buildMeta(analysis, storyTitle, decorators, argTypes, defaultArgs)
+  content += buildMeta(analysis, storyTitle, decorators, argTypes, defaultArgs, defaultClickMock)
   content += '\n\n'
   content += `type Story = StoryObj<typeof meta>\n\n`
 
@@ -117,30 +131,32 @@ export async function generateStory(
 
   // Variant stories
   if (includeVariants) {
-    const variantStories = buildVariantStories(analysis)
-    if (variantStories) {
-      content += `\n${variantStories}`
-      if (variantStories.includes('export const Sizes:')) stories.push('Sizes')
-      if (variantStories.includes('export const Variants:')) stories.push('Variants')
+    for (const [name, variant] of buildVariantStories(analysis)) {
+      content += `\n${variant}`
+      stories.push(name)
     }
   }
 
-  // Interactive story (Web only)
-  if (
-    includeInteractive &&
-    config.framework !== 'react-native' &&
-    !analysis.dependencies.usesReactNative
-  ) {
-    content += `\n${buildInteractiveStory(analysis)}`
-    stories.push('Interactive')
+  if (renderPlay) {
+    content += `
+export const RendersCorrectly: Story = {
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.firstElementChild).toBeInTheDocument()
+  },
+}
+`
+    stories.push('RendersCorrectly')
+  }
+
+  if (activationPlays) {
+    for (const name of ['ClickInteraction', 'KeyboardNavigation'] as const) {
+      content += `\n${buildActivationStory(name)}`
+      stories.push(name)
+    }
   }
 
   // Accessibility story (Web only)
-  if (
-    includeA11y &&
-    config.framework !== 'react-native' &&
-    !analysis.dependencies.usesReactNative
-  ) {
+  if (a11yPlay) {
     content += `\n${buildA11yStory(analysis)}`
     stories.push('Accessibility')
   }
@@ -227,7 +243,7 @@ function getStorybookTypeSource(
 function buildImports(
   analysis: ComponentAnalysis,
   config: Pick<StorybookMCPConfig, 'framework' | 'isNextjs'>,
-  options: StoryGenerationOptions,
+  testImports: string[],
   storyPath: string
 ): string[] {
   const { framework } = config
@@ -238,13 +254,8 @@ function buildImports(
     `import type { Meta, StoryObj } from '${typeSource}'`
   ]
 
-  // Add test utilities if interactive (only for web)
-  if (
-    (options.includeInteractive || options.includeA11y) &&
-    framework !== 'react-native' &&
-    !analysis.dependencies.usesReactNative
-  ) {
-    imports.push(`import { expect, userEvent, within } from 'storybook/test'`)
+  if (testImports.length > 0) {
+    imports.push(`import { ${testImports.join(', ')} } from 'storybook/test'`)
   }
 
   // Add component import
@@ -263,29 +274,17 @@ function buildImports(
   // Next.js projects rely on @storybook/nextjs's built-in next/navigation mocks
   // (configured via parameters.nextjs.appDirectory in preview), so we don't add
   // a `withRouter` decorator there.
-  if (analysis.dependencies.usesRouter && !isNextjs) {
+  const isNative = framework === 'react-native' || analysis.dependencies.usesReactNative
+  if (analysis.dependencies.usesRouter && !isNextjs && !isNative) {
     imports.push(
       `import { withRouter } from 'storybook-addon-remix-react-router'`
     )
   }
 
   // Add framework-specific imports (Chakra/Tamagui/Gluestack providers are in .storybook/preview.tsx)
-  if (framework === 'react-native' || analysis.dependencies.usesReactNative) {
+  if (isNative) {
     // React Native specific imports
     imports.push(`import { View } from 'react-native'`)
-
-    // Remove web-only imports that might have been added by default
-    const webImports = [
-      `import { expect, userEvent, within } from 'storybook/test'`,
-      `import { withRouter } from 'storybook-addon-remix-react-router'`
-    ]
-
-    for (const imp of webImports) {
-      const index = imports.indexOf(imp)
-      if (index !== -1) {
-        imports.splice(index, 1)
-      }
-    }
   }
 
   return imports
@@ -452,7 +451,8 @@ function buildMeta(
   title: string,
   decorators: string[],
   argTypes: string,
-  defaultArgs: Record<string, unknown>
+  defaultArgs: Record<string, unknown>,
+  defaultClickMock: boolean
 ): string {
   let meta = `const meta = {\n`
   meta += `  title: '${title}',\n`
@@ -467,8 +467,12 @@ function buildMeta(
     meta += `  ${argTypes},\n`
   }
 
-  if (Object.keys(defaultArgs).length > 0) {
-    meta += `  args: ${JSON.stringify(defaultArgs, null, 4).replace(/"(\w+)":/g, '$1:')},\n`
+  if (Object.keys(defaultArgs).length > 0 || defaultClickMock) {
+    const entries = Object.entries(defaultArgs).map(([name, value]) =>
+      `    ${JSON.stringify(name)}: ${JSON.stringify(value)},`
+    )
+    if (defaultClickMock) entries.push('    onClick: fn(),')
+    meta += `  args: {\n${entries.join('\n')}\n  },\n`
   }
 
   meta += `} satisfies Meta<typeof ${analysis.name}>\n\nexport default meta`
@@ -528,113 +532,62 @@ const VARIANT_PROP_NAMES = [
  * Build variant stories (sizes, variants, etc.)
  * Handles any prop with enum-like options — not just the three hardcoded names.
  */
-function buildVariantStories(analysis: ComponentAnalysis): string | null {
+function buildVariantStories(analysis: ComponentAnalysis): Array<[string, string]> {
   const propsWithOptions = analysis.props.filter(
     p => p.controlOptions && p.controlOptions.length > 1
   )
 
-  const sizeProp = propsWithOptions.find(p => SIZE_PROP_NAMES.includes(p.name))
-  const variantProp = propsWithOptions.find(
-    p => VARIANT_PROP_NAMES.includes(p.name) || p.name.endsWith('Variant')
-  )
-
-  if (!sizeProp && !variantProp) {
-    return null
-  }
-
-  let stories = ''
-
-  // Size story
-  if (sizeProp?.controlOptions) {
-    stories += `/**\n * All size variants\n */\n`
-    stories += `export const Sizes: Story = {\n`
-    stories += `  render: (args) => (\n`
-    stories += `    <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>\n`
-    for (const size of sizeProp.controlOptions) {
-      stories += `      <${analysis.name} {...args} ${sizeProp.name}={${JSON.stringify(size)}} />\n`
+  const variants = [
+    {
+      name: 'Sizes',
+      prop: propsWithOptions.find(p => SIZE_PROP_NAMES.includes(p.name)),
+      align: "alignItems: 'center'"
+    },
+    {
+      name: 'Variants',
+      prop: propsWithOptions.find(p => VARIANT_PROP_NAMES.includes(p.name) || p.name.endsWith('Variant')),
+      align: "flexWrap: 'wrap'"
+    },
+    {
+      name: 'ColorPalettes',
+      prop: propsWithOptions.find(p => p.name === 'colorPalette'),
+      align: "flexWrap: 'wrap'"
     }
-    stories += `    </div>\n`
-    stories += `  ),\n`
-    stories += `}\n\n`
-  }
+  ]
 
-  // Variant story
-  if (variantProp?.controlOptions) {
-    stories += `/**\n * All style variants\n */\n`
-    stories += `export const Variants: Story = {\n`
-    stories += `  render: (args) => (\n`
-    stories += `    <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>\n`
-    for (const variant of variantProp.controlOptions) {
-      stories += `      <${analysis.name} {...args} ${variantProp.name}={${JSON.stringify(variant)}} />\n`
-    }
-    stories += `    </div>\n`
-    stories += `  ),\n`
-    stories += `}\n`
-  }
-
-  return stories
+  return variants.flatMap(({ name, prop, align }) => {
+    if (!prop?.controlOptions) return []
+    const elements = prop.controlOptions.map(option =>
+      `      <${analysis.name} {...args} ${prop.name}={${JSON.stringify(option)}} />`
+    )
+    return [[name, `export const ${name}: Story = {
+  render: (args) => (
+    <div style={{ display: 'flex', gap: '1rem', ${align} }}>
+${elements.join('\n')}
+    </div>
+  ),
+}
+`]]
+  })
 }
 
-/**
- * Build interactive story with play function
- * Adapts query strategy based on component props
- */
-function buildInteractiveStory(analysis: ComponentAnalysis): string {
-  const hasChildren = analysis.props.some(p => p.name === 'children')
-  const hasOnClick = analysis.props.some(p => p.name === 'onClick')
-  const hasRole = analysis.props.some(p => p.name === 'role')
+function buildActivationStory(name: 'ClickInteraction' | 'KeyboardNavigation'): string {
+  const activate = name === 'ClickInteraction'
+    ? '    await userEvent.click(button)'
+    : `    await userEvent.tab()
+    await expect(button).toHaveFocus()
+    await userEvent.keyboard('{Enter}')`
 
-  let story = `/**\n * Interactive test\n */\n`
-  story += `export const Interactive: Story = {\n`
-
-  if (hasChildren) {
-    // Component with children - use text query
-    story += `  args: {\n`
-    story += `    children: 'Click me',\n`
-    if (hasOnClick) {
-      story += `    onClick: () => {},\n`
-    }
-    story += `  },\n`
-    story += `  play: async ({ canvasElement }) => {\n`
-    story += `    const canvas = within(canvasElement)\n`
-    story += `    const element = canvas.getByText(/click me/i)\n`
-    story += `    \n`
-    story += `    // Verify element renders\n`
-    story += `    await expect(element).toBeInTheDocument()\n`
-    if (hasOnClick) {
-      story += `    \n`
-      story += `    // Test interaction\n`
-      story += `    await userEvent.click(element)\n`
-    }
-    story += `  },\n`
-  } else if (hasRole) {
-    // Component with role prop - use role query
-    story += `  args: {\n`
-    story += `    role: 'button',\n`
-    if (hasOnClick) {
-      story += `    onClick: () => {},\n`
-    }
-    story += `  },\n`
-    story += `  play: async ({ canvasElement }) => {\n`
-    story += `    const canvas = within(canvasElement)\n`
-    story += `    const element = canvas.getByRole('button')\n`
-    story += `    \n`
-    story += `    await expect(element).toBeInTheDocument()\n`
-    if (hasOnClick) {
-      story += `    await userEvent.click(element)\n`
-    }
-    story += `  },\n`
-  } else {
-    // Fallback - just verify render, no interaction
-    story += `  play: async ({ canvasElement }) => {\n`
-    story += `    // Verify component renders\n`
-    story += `    await expect(canvasElement.firstElementChild).toBeInTheDocument()\n`
-    story += `  },\n`
-  }
-
-  story += `}\n`
-
-  return story
+  return `export const ${name}: Story = {
+  args: { onClick: fn() },
+  play: async ({ canvasElement, args }) => {
+    const button = within(canvasElement).getByRole('button')
+    await expect(args.onClick).not.toHaveBeenCalled()
+${activate}
+    await expect(args.onClick).toHaveBeenCalledTimes(1)
+  },
+}
+`
 }
 
 /**
