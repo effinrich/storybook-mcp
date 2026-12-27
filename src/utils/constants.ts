@@ -29,12 +29,20 @@ export const DEFAULT_COMPONENT_PATTERNS = [
   '!**/*.stories.tsx',
   '!**/*.test.tsx'
 ]
+
 export const DEFAULT_EXCLUDE_PATTERNS = [
   '**/node_modules/**',
   '**/dist/**',
   '**/.next/**',
   '**/build/**'
 ]
+
+export const COVERAGE_GRADE_THRESHOLDS = [
+  [90, 'A'],
+  [75, 'B'],
+  [50, 'C'],
+  [25, 'D']
+] as const
 
 // ===========================================
 // Special File Names (Non-Components)

@@ -5,6 +5,7 @@
 
 import fs from 'node:fs'
 import { resolveProjectPath } from './project-files.js'
+import { hasReactComponentExport } from './component-source.js'
 import path from 'node:path'
 import fg from 'fast-glob'
 import type {
@@ -33,14 +34,21 @@ export async function scanComponents(
     hasStory?: boolean
   }
 ): Promise<ComponentInfo[]> {
+  const { components } = await scanComponentFiles(config, options?.library)
+  const hasStory = options?.hasStory
+  return hasStory === undefined ? components : components.filter(component => component.hasStory === hasStory)
+}
+
+export async function scanComponentFiles(config: StorybookMCPConfig, library?: string) {
   const components: ComponentInfo[] = []
+  let notAnalyzable = 0
 
   for (const lib of config.libraries) {
     // Skip if filtering by library and this isn't it
     if (
-      options?.library &&
-      options.library !== 'all' &&
-      options.library !== lib.name
+      library &&
+      library !== 'all' &&
+      library !== lib.name
     ) {
       continue
     }
@@ -66,14 +74,22 @@ export async function scanComponents(
 
       if (!componentName) continue
 
+      let source: string
+      try {
+        const sourcePath = resolveProjectPath(config.rootDir, fullPath)
+        source = fs.readFileSync(sourcePath, 'utf-8')
+      } catch {
+        notAnalyzable++
+        continue
+      }
+      if (!hasReactComponentExport(fullPath, source)) {
+        notAnalyzable++
+        continue
+      }
+
       // Check for story file
       const storyPath = findStoryFile(config.rootDir, fullPath)
       const hasStory = storyPath !== null
-
-      // Apply hasStory filter
-      if (options?.hasStory !== undefined && options.hasStory !== hasStory) {
-        continue
-      }
 
       components.push({
         name: componentName,
@@ -81,12 +97,12 @@ export async function scanComponents(
         library: lib.name,
         hasStory,
         storyPath: storyPath ?? undefined,
-        exportType: detectExportType(path.join(config.rootDir, fullPath))
+        exportType: detectExportType(source)
       })
     }
   }
 
-  return components.sort((a, b) => a.name.localeCompare(b.name))
+  return { components: components.sort((a, b) => a.name.localeCompare(b.name)), notAnalyzable }
 }
 
 export function isComponentSource(filePath: string): boolean {
@@ -123,7 +139,7 @@ export async function analyzeComponent(
   const props = extractProps(source, componentName)
   const dependencies = analyzeDependencies(source)
   const suggestions = generateSuggestions(props, dependencies, !!storyPath)
-  const exportType = detectExportType(fullPath)
+  const exportType = detectExportType(source)
 
   return {
     name: componentName,
@@ -243,32 +259,9 @@ function findLibraryForPath(
  * - export { Button } (named)
  * - export function Button() (named)
  */
-function detectExportType(filePath: string): 'default' | 'named' {
-  try {
-    const source = fs.readFileSync(filePath, 'utf-8')
-
-    // Remove comments to avoid false positives
-    const cleanSource = source
-      .replace(/\/\*[\s\S]*?\*\//g, '') // Block comments
-      .replace(/\/\/.*/g, '') // Line comments
-
-    // Check for default export patterns
-    const defaultExportPatterns = [
-      /export\s+default\s+/, // export default Button
-      /export\s*\{\s*default\s+as\s+\w+\s*\}/ // export { default as Button }
-    ]
-
-    for (const pattern of defaultExportPatterns) {
-      if (pattern.test(cleanSource)) {
-        return 'default'
-      }
-    }
-
-    return 'named'
-  } catch {
-    // Default to named export on error (safer assumption)
-    return 'named'
-  }
+function detectExportType(source: string): 'default' | 'named' {
+  const cleanSource = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '')
+  return /export\s+default\s+|export\s*\{\s*default\s+as\s+\w+\s*\}/.test(cleanSource) ? 'default' : 'named'
 }
 
 /**

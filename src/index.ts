@@ -213,7 +213,7 @@ export function createStorybookMCPServer(config: StorybookMCPConfig) {
       },
       {
         name: 'get_component_coverage',
-        description: 'Get story coverage statistics for the project.',
+        description: 'Get numeric story coverage and a letter grade for analyzable React components.',
         inputSchema: {
           type: 'object',
           properties: {

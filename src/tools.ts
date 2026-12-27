@@ -4,7 +4,8 @@
  */
 
 import type { StorybookMCPConfig, StoryGenerationOptions } from './types.js'
-import { scanComponents, analyzeComponent } from './utils/scanner.js'
+import { scanComponents, scanComponentFiles, analyzeComponent } from './utils/scanner.js'
+import { COVERAGE_GRADE_THRESHOLDS } from './utils/constants.js'
 import { generateStory, writeStoryFile } from './utils/generator.js'
 import { validateStory, validateGeneratedStory } from './utils/validator.js'
 import { getTemplate, getTemplates } from './utils/templates.js'
@@ -211,39 +212,20 @@ export async function getComponentCoverage(
     library?: string
   }
 ) {
-  const components = await scanComponents(config, {
-    library: args?.library
-  })
-
-  const withStories = components.filter(c => c.hasStory)
-  const withoutStories = components.filter(c => !c.hasStory)
-  const coverage =
-    components.length > 0
-      ? Math.round((withStories.length / components.length) * 100)
-      : 0
-
-  // Group by library
-  const byLibrary: Record<string, { total: number; withStories: number }> = {}
-  for (const lib of config.libraries) {
-    const libComponents = components.filter(c => c.library === lib.name)
-    const libWithStories = libComponents.filter(c => c.hasStory)
-    byLibrary[lib.name] = {
-      total: libComponents.length,
-      withStories: libWithStories.length
-    }
-  }
+  const { components, notAnalyzable } = await scanComponentFiles(config, args?.library)
+  const total = components.length
+  const covered = components.filter(component => component.hasStory).length
+  const percentage = total === 0 ? 0 : Math.round(covered / total * 100)
+  const grade = COVERAGE_GRADE_THRESHOLDS.find(([minimum]) => percentage >= minimum)?.[1] ?? 'F'
 
   return {
-    total: components.length,
-    withStories: withStories.length,
-    withoutStories: withoutStories.length,
-    coverage: `${coverage}%`,
-    byLibrary,
-    componentsNeedingStories: withoutStories.map(c => ({
-      name: c.name,
-      path: c.filePath,
-      library: c.library
-    }))
+    covered,
+    total,
+    percentage,
+    grade,
+    withStories: covered,
+    withoutStories: total - covered,
+    notAnalyzable
   }
 }
 

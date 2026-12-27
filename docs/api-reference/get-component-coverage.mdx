@@ -26,7 +26,21 @@ Get story coverage statistics
 
 ## Response
 
-Response structure varies by tool. See the full API documentation for details.
+```json
+{
+  "covered": 16,
+  "total": 24,
+  "percentage": 67,
+  "grade": "C",
+  "withStories": 16,
+  "withoutStories": 8,
+  "notAnalyzable": 2
+}
+```
+
+The tool is read-only. It counts component files that match your scan patterns and have a recognizable local React export in `total`. Files that match the patterns but cannot be read or classified count only in `notAnalyzable`; excluded files do not count. `covered` and `withStories` are the same count. Use `list_components` with `hasStory: false` to identify components without stories.
+
+The grade uses the rounded percentage: A at 90 or above, B at 75, C at 50, D at 25, and F below 25. A scan with no analyzable components returns 0% and F.
 
 ## Related Tools
 
